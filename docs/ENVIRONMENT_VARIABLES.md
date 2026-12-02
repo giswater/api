@@ -218,6 +218,8 @@ Each checkout pings the connection and replaces it if Postgres or the network ha
 
 When **`AUTH_MODE=keycloak`**, tenant routes expect a valid Bearer JWT for that realm. When `none`, anonymous access is allowed for that tenant (still subject to feature toggles).
 
+Every tenant on the shared hub realm has the same issuer, signing key, client, and role names. A token counts only on its own host: its `tenant_id` claim must be `KEYCLOAK_TENANT_ID`. An empty id refuses every token. A realm of its own sets `KEYCLOAK_TENANT_ID_REQUIRED=false`.
+
 | Variable | Default | Description |
 | -------- | ------- | ----------- |
 | `KEYCLOAK_ENABLED` | `false` | **Deprecated** (2.0.0). Shim: `true` → `AUTH_MODE=keycloak`. Prefer `AUTH_MODE`. |
@@ -231,6 +233,8 @@ When **`AUTH_MODE=keycloak`**, tenant routes expect a valid Bearer JWT for that 
 | `WORKER_KEYCLOAK_CLIENT_ID` | `KEYCLOAK_CLIENT_ID` | Confidential client used by background jobs (`giswater-worker`). Service accounts only. |
 | `WORKER_KEYCLOAK_CLIENT_SECRET` | `KEYCLOAK_CLIENT_SECRET` | Secret for `WORKER_KEYCLOAK_CLIENT_ID`. |
 | `KEYCLOAK_USERNAME_CLAIM` | `preferred_username` | JWT claim used as the DB role (`SET ROLE`). If that claim is missing, the API falls back to `preferred_username`, then `sub`. |
+| `KEYCLOAK_TENANT_ID` | _(empty)_ | Hub IdP alias (e.g. `bgeo360-aya`). A token is accepted only when its `tenant_id` claim equals this. Empty refuses every token unless the check below is off. |
+| `KEYCLOAK_TENANT_ID_REQUIRED` | `true` | When `true` and `KEYCLOAK_TENANT_ID` is empty, every token is refused. Set `false` only for a realm of its own. A set id is still compared. |
 
 **Keycloak client checklist** (for the client named in `KEYCLOAK_CLIENT_ID`, required for docs OAuth and the token proxy):
 

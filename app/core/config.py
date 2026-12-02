@@ -271,6 +271,10 @@ class TenantSettings:
     worker_keycloak_client_secret: str | None = None
     # JWT claim used as the DB role / preferred username. Missing claim falls back to preferred_username, then sub.
     keycloak_username_claim: str = "preferred_username"
+    # Hub realm: tokens share issuer, key and client. Only tenant_id tells them apart.
+    # Empty refuses every token unless the check is off (a realm of its own).
+    keycloak_tenant_id: str = ""
+    keycloak_tenant_id_required: bool = True
     # Capability role names. Comma-separated names are OR. Empty falls back to the default.
     role_basic: str = "basic"
     role_om: str = "om"
@@ -426,6 +430,8 @@ def _build_tenant(env: Mapping[str, str | None]) -> TenantSettings:
         worker_keycloak_client_secret=env.get("WORKER_KEYCLOAK_CLIENT_SECRET") or None,
         keycloak_username_claim=(env.get("KEYCLOAK_USERNAME_CLAIM") or "preferred_username").strip()
         or "preferred_username",
+        keycloak_tenant_id=(env.get("KEYCLOAK_TENANT_ID") or "").strip(),
+        keycloak_tenant_id_required=_to_bool(env.get("KEYCLOAK_TENANT_ID_REQUIRED"), True),
         **{cap.field: normalize_role_names(env.get(cap.env), default=cap.default) for cap in CAPABILITIES},
     )
 

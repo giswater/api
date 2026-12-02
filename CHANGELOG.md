@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.10.2] - 2026-12-02
+
+### Security
+
+- **Keycloak tokens are accepted only for this tenant.** Hub tenants share issuer, signing key, client, and role names, so a token was valid on every host that used the same realm. `verify_token` now requires the `tenant_id` claim to equal `KEYCLOAK_TENANT_ID` (admin `auth.keycloak.tenant_id`). **Breaking:** an empty id refuses every Bearer token while `KEYCLOAK_TENANT_ID_REQUIRED` is `true` (the default). A realm of its own, including the local `giswater` realm, sets `KEYCLOAK_TENANT_ID_REQUIRED=false`. A set id is still compared when that flag is `false`. Audience was already `KEYCLOAK_CLIENT_ID`.
+
 ## [1.10.1] - 2026-11-13
 
 ### Fixed
@@ -449,7 +455,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Basic test with pytest.
 - Basic CI workflow.
 
-[unreleased]: https://github.com/Giswater/giswater-api/compare/v1.10.0...main
+[unreleased]: https://github.com/Giswater/giswater-api/compare/v1.10.2...main
+[1.10.2]: https://github.com/Giswater/giswater-api/compare/v1.10.1...v1.10.2
+[1.10.1]: https://github.com/Giswater/giswater-api/compare/v1.10.0...v1.10.1
 [1.10.0]: https://github.com/Giswater/giswater-api/compare/v1.9.1...v1.10.0
 [1.9.1]: https://github.com/Giswater/giswater-api/compare/v1.9.0...v1.9.1
 [1.9.0]: https://github.com/Giswater/giswater-api/compare/v1.8.1...v1.9.0

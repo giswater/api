@@ -14,8 +14,11 @@ import warnings
 from types import SimpleNamespace
 from unittest.mock import patch
 
-from app.auth.session import verify_token
-from app.core.config import _build_tenant, _resolve_auth_mode
+import pytest
+from fastapi import HTTPException
+
+from app.auth.session import check_tenant_claim, verify_token
+from app.core.config import TenantSettings, _build_tenant, _resolve_auth_mode
 from app.auth.schemas import ApiUser
 from app.db.context import DB_IDENTITY_CTX, DbIdentity, _resolve_db_identity
 from app.schemas.admin import (
@@ -94,9 +97,15 @@ def _idp():
     return SimpleNamespace(public_key="unused", client_id="giswater-api")
 
 
-def _user_from_payload(payload: dict, username_claim: str = "preferred_username"):
+def _user_from_payload(
+    payload: dict,
+    username_claim: str = "preferred_username",
+    settings: TenantSettings | None = None,
+):
+    if settings is None:
+        settings = TenantSettings(keycloak_tenant_id_required=False)
     with patch("app.auth.session.jwt.decode", return_value=payload):
-        return verify_token("token", _idp(), username_claim=username_claim)
+        return verify_token("token", _idp(), username_claim=username_claim, settings=settings)
 
 
 def test_verify_token_uses_configured_claim():
@@ -130,6 +139,62 @@ def test_verify_token_falls_back_to_unknown():
     assert user.preferred_username == "unknown"
     assert user.db_role == "unknown"
     assert user.sub == "unknown"
+
+
+def test_verify_token_own_tenant_is_accepted():
+    settings = TenantSettings(keycloak_tenant_id="bgeo360-aya")
+    user = _user_from_payload(
+        {"sub": "u1", "preferred_username": "alice", "tenant_id": "bgeo360-aya"},
+        settings=settings,
+    )
+    assert user.preferred_username == "alice"
+
+
+def test_verify_token_another_tenant_is_refused():
+    settings = TenantSettings(keycloak_tenant_id="bgeo360-aya")
+    with pytest.raises(HTTPException) as exc:
+        _user_from_payload({"sub": "u1", "tenant_id": "bgeo360-amsa"}, settings=settings)
+    assert exc.value.status_code == 401
+    assert "another tenant" in exc.value.detail
+    assert exc.value.headers["WWW-Authenticate"] == "Bearer"
+
+
+def test_verify_token_without_tenant_id_is_refused():
+    settings = TenantSettings(keycloak_tenant_id="bgeo360-aya")
+    with pytest.raises(HTTPException) as exc:
+        _user_from_payload({"sub": "u1"}, settings=settings)
+    assert exc.value.status_code == 401
+
+
+def test_unset_tenant_id_refuses_every_token():
+    with pytest.raises(HTTPException) as exc:
+        check_tenant_claim({"tenant_id": "bgeo360-aya"}, TenantSettings(keycloak_tenant_id=""))
+    assert exc.value.status_code == 401
+    assert "KEYCLOAK_TENANT_ID" in exc.value.detail
+
+
+def test_dedicated_realm_may_turn_the_check_off():
+    check_tenant_claim({}, TenantSettings(keycloak_tenant_id="", keycloak_tenant_id_required=False))
+
+
+def test_check_off_still_compares_when_a_value_is_set():
+    with pytest.raises(HTTPException):
+        check_tenant_claim(
+            {"tenant_id": "x"},
+            TenantSettings(keycloak_tenant_id="bgeo360-aya", keycloak_tenant_id_required=False),
+        )
+
+
+def test_build_tenant_keycloak_tenant_id():
+    settings = _build_tenant({})
+    assert settings.keycloak_tenant_id == ""
+    assert settings.keycloak_tenant_id_required is True
+    loaded = _build_tenant({"KEYCLOAK_TENANT_ID": " bgeo360-aya ", "KEYCLOAK_TENANT_ID_REQUIRED": "false"})
+    assert loaded.keycloak_tenant_id == "bgeo360-aya"
+    assert loaded.keycloak_tenant_id_required is False
+    body = serialize_tenant_settings(loaded)
+    assert "KEYCLOAK_TENANT_ID=bgeo360-aya" in body
+    assert "KEYCLOAK_TENANT_ID_REQUIRED=false" in body
 
 
 def test_admin_username_claim_round_trip():
@@ -166,6 +231,35 @@ def test_admin_username_claim_round_trip():
 
     body = serialize_tenant_settings(created)
     assert "KEYCLOAK_USERNAME_CLAIM=email" in body
+    assert created.keycloak_tenant_id == ""
+    assert created.keycloak_tenant_id_required is True
+
+    bound = build_tenant_settings_from_input(
+        TenantIn(
+            db=DbSettingsIn(password="secret"),
+            auth=AuthSettingsIn(
+                mode="keycloak",
+                keycloak=KeycloakSettingsIn(tenant_id=" bgeo360-aya ", tenant_id_required=False),
+            ),
+        ),
+        existing=created,
+    )
+    assert bound.keycloak_tenant_id == "bgeo360-aya"
+    assert bound.keycloak_tenant_id_required is False
+
+    kept = build_tenant_settings_from_input(TenantIn(db=DbSettingsIn(password="secret")), existing=bound)
+    assert kept.keycloak_tenant_id == "bgeo360-aya"
+    assert kept.keycloak_tenant_id_required is False
+
+    cleared = build_tenant_settings_from_input(
+        TenantIn(
+            db=DbSettingsIn(password="secret"),
+            auth=AuthSettingsIn(mode="keycloak", keycloak=KeycloakSettingsIn(tenant_id="")),
+        ),
+        existing=bound,
+    )
+    assert cleared.keycloak_tenant_id == ""
+    assert cleared.keycloak_tenant_id_required is False
 
 
 def test_resolve_db_identity_from_context():
