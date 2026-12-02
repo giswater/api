@@ -126,12 +126,13 @@ jobs:
               "HTTP Basic, or Keycloak (OAuth2 bearer tokens). This reference lists every tenant "
               "endpoint and does not declare security schemes."
           )
-          prefix = next(r.path for r in m.parent.routes if getattr(r, "app", None) is m.tenant_app)
+          tenant_app = m.tenant_apps["v1"]
+          prefix = next(r.path for r in m.parent.routes if getattr(r, "app", None) is tenant_app)
           spec = get_openapi(
               title=m.TITLE,
               version=m.VERSION,
               description=m.DESCRIPTION + auth_note,
-              routes=m.tenant_app.routes,
+              routes=tenant_app.routes,
               servers=[{
                   "url": "https://{host}" + prefix,
                   "variables": {"host": {"default": "your-tenant.example.com", "description": "Tenant hostname"}},
