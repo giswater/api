@@ -29,8 +29,38 @@ from app.services.context import ServiceContext
 from app.services.helpers import accepted_v2_response
 from app.services.procedure import run_procedure
 from app.utils.body import create_body_dict
+from app.utils.query_filter import ColumnType, compile_filter, parse_filter
 
 _OM_MINCUT_GEOM_COLUMNS = ("anl_the_geom", "exec_the_geom", "polygon_the_geom")
+
+# Filterable om_mincut columns for GET /v2/om/mincuts.
+MINCUT_FILTER_COLUMNS: dict[str, ColumnType] = {
+    "id": "integer",
+    "work_order": "text",
+    "mincut_state": "integer",
+    "mincut_class": "integer",
+    "mincut_type": "text",
+    "received_date": "date",
+    "expl_id": "integer",
+    "macroexpl_id": "integer",
+    "muni_id": "integer",
+    "anl_cause": "text",
+    "anl_tstamp": "timestamptz",
+    "anl_user": "text",
+    "anl_feature_id": "integer",
+    "anl_feature_type": "text",
+    "forecast_start": "timestamptz",
+    "forecast_end": "timestamptz",
+    "assigned_to": "text",
+    "exec_start": "timestamptz",
+    "exec_end": "timestamptz",
+    "exec_user": "text",
+    "exec_from_plot": "double precision",
+    "exec_depth": "double precision",
+    "exec_appropiate": "boolean",
+    "minsector_id": "integer",
+    "shutoff_required": "boolean",
+}
 
 
 def _init_sql(table: str) -> str:
@@ -129,18 +159,29 @@ class MincutService:
         self._validate_mincut_filter_fields(filter_fields)
         return await self._basic.get_list("tbl_mincut_manager", filter_fields=filter_fields)
 
-    async def get_mincuts_v2(self, include_geometry: bool = False) -> dict:
+    async def get_mincuts_v2(
+        self,
+        include_geometry: bool = False,
+        filter: str | dict | None = None,
+    ) -> dict:
+        compiled = compile_filter(parse_filter(filter), MINCUT_FILTER_COLUMNS, alias="m")
+        where_sql = f"WHERE {compiled.clause}" if compiled else ""
+        parameters: list = [include_geometry, list(_OM_MINCUT_GEOM_COLUMNS)]
+        if compiled:
+            parameters.extend(compiled.params)
+
         sql = f"""
             WITH params AS (SELECT %s::boolean AS include_geometry)
             SELECT {_mincut_json("m")} AS mincut
             FROM {{schema}}.om_mincut m
             CROSS JOIN params
+            {where_sql}
         """
         rows = await execute_sql(
             self.ctx.logger,
             self.ctx.db_manager,
             sql,
-            parameters=(include_geometry, list(_OM_MINCUT_GEOM_COLUMNS)),
+            parameters=tuple(parameters),
             schema=self.ctx.schema,
             user=self.ctx.user_id,
             db_role=self.ctx.db_role,

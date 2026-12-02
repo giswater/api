@@ -5,6 +5,7 @@ General Public License as published by the Free Software Foundation, either vers
 or (at your option) any later version.
 """
 
+import json
 from dataclasses import replace
 
 import pytest
@@ -192,8 +193,14 @@ def test_v2_health_and_openapi_include_mincuts(client: TestClient):
     assert "/basic/getlist" not in paths
     list_params = {p["name"] for p in paths["/om/mincuts"]["get"].get("parameters", [])}
     assert "includeGeometry" in list_params
+    assert "filter" in list_params
     detail_params = {p["name"] for p in paths["/om/mincuts/{mincut_id}"]["get"].get("parameters", [])}
     assert "includeGeometry" in detail_params
+    assert "/features/reviews" in paths
+    review_params = {p["name"] for p in paths["/features/reviews"]["get"].get("parameters", [])}
+    assert "filter" in review_params
+    assert "limit" in review_params
+    assert "status" not in review_params
 
     schemas = openapi.json()["components"]["schemas"]
     assert "mincuts" in schemas["GetMincutsData"]["properties"]
@@ -317,3 +324,47 @@ def test_v2_get_mincut_not_found(client: TestClient, default_params):
 
     assert response.status_code == 404
     assert "2147483647" in response.json()["detail"]
+
+
+@pytest.mark.ws
+def test_v2_get_mincuts_rejects_bad_filter(client: TestClient, default_params):
+    assert_ready(client)
+
+    response = client.get(
+        api("/om/mincuts", "v2"),
+        params={**default_params, "filter": '{"field":"nope","op":"=","value":1}'},
+    )
+
+    assert response.status_code == 422
+    assert "Unknown filter field" in response.json()["detail"]
+
+
+@pytest.mark.ws
+@pytest.mark.destructive
+def test_v2_get_mincuts_filter_by_id(client: TestClient, default_params):
+    assert_ready(client)
+    mincut_id = _create_mincut(client, default_params)
+    try:
+        response = client.get(
+            api("/om/mincuts", "v2"),
+            params={
+                **default_params,
+                "filter": json.dumps({"field": "id", "op": "=", "value": mincut_id}),
+            },
+        )
+        assert response.status_code == 200, response.text
+        mincuts = response.json()["body"]["mincuts"]
+        assert len(mincuts) == 1
+        assert mincuts[0]["id"] == mincut_id
+
+        empty = client.get(
+            api("/om/mincuts", "v2"),
+            params={
+                **default_params,
+                "filter": json.dumps({"field": "id", "op": "=", "value": 2147483647}),
+            },
+        )
+        assert empty.status_code == 200
+        assert empty.json()["body"]["mincuts"] == []
+    finally:
+        _delete_mincut(client, default_params, mincut_id)

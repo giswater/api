@@ -5,7 +5,6 @@ General Public License as published by the Free Software Foundation, either vers
 or (at your option) any later version.
 """
 
-from datetime import date
 from typing import Optional
 
 from fastapi import APIRouter, Body, Path, Query
@@ -24,32 +23,30 @@ from app.services.review_service import ReviewService
 router = APIRouter(prefix="/features", tags=["Features"])
 
 _REVIEW_ID = Path(..., title="Review id", description="feature_edit_request id", examples=[1])
+_FILTER_DESCRIPTION = (
+    "JSON filter tree. Comparisons use SQL ops (=, <>, !=, >, >=, <, <=, LIKE, ILIKE, "
+    "IN, NOT IN, BETWEEN, IS NULL, IS NOT NULL). Groups use AND, OR, NOT. "
+    'Example: {"op":"AND","filters":[{"field":"status","op":"=","value":0},'
+    '{"field":"table_name","op":"=","value":"node"}]}.'
+)
 
 
 @router.get(
     "/reviews",
-    description="Lists rows from gw_fct_core_feature_edit_request_get_list. status defaults to 0 (pending).",
+    description=(
+        "Lists rows from gw_fct_core_feature_edit_request_get_list. "
+        "Pass a JSON filter tree to select rows; omit it to return all statuses."
+    ),
     response_model=ListReviewsResponse,
     response_model_exclude_unset=True,
 )
 async def list_reviews(
     commons: CommonsDep,
-    status: int = Query(0, description="0 pending, 1 accepted, 2 rejected"),
-    table_name: Optional[str] = Query(None, alias="tableName"),
-    field_user: Optional[str] = Query(None, alias="fieldUser", description="Matched with ILIKE"),
-    date_from: Optional[date] = Query(None, alias="dateFrom"),
-    date_to: Optional[date] = Query(None, alias="dateTo"),
+    filter: Optional[str] = Query(None, description=_FILTER_DESCRIPTION),
     limit: int = Query(100, ge=1, le=5000),
 ):
     ctx = get_service_context(commons)
-    return await ReviewService(ctx).list_reviews(
-        status=status,
-        table_name=table_name,
-        field_user=field_user,
-        date_from=date_from,
-        date_to=date_to,
-        limit=limit,
-    )
+    return await ReviewService(ctx).list_reviews(filter=filter, limit=limit)
 
 
 @router.post(

@@ -7,9 +7,6 @@ or (at your option) any later version.
 
 from __future__ import annotations
 
-from datetime import date, datetime
-from typing import Any, Optional
-
 from psycopg.types.json import Jsonb
 from pydantic import BaseModel
 
@@ -26,6 +23,7 @@ from app.schemas.features.review_models import (
 )
 from app.services.context import ServiceContext
 from app.services.helpers import accepted_v2_response
+from app.utils.query_filter import ColumnType, compile_filter, parse_filter
 
 _LIST_COLUMNS = """
 id, table_name, table_id, feature_code, feature_type, expl_id,
@@ -34,6 +32,24 @@ review_user, review_date, review_annotation, status, status_name
 """
 
 _GET_COLUMNS = f"{_LIST_COLUMNS}, child_layer, current_values"
+
+# Filterable columns from gw_fct_core_feature_edit_request_get_list.
+REVIEW_FILTER_COLUMNS: dict[str, ColumnType] = {
+    "id": "integer",
+    "table_name": "text",
+    "table_id": "integer",
+    "feature_code": "text",
+    "feature_type": "text",
+    "expl_id": "integer",
+    "field_user": "text",
+    "field_date": "timestamptz",
+    "field_annotation": "text",
+    "review_user": "text",
+    "review_date": "timestamptz",
+    "review_annotation": "text",
+    "status": "integer",
+    "status_name": "text",
+}
 
 
 class ReviewService:
@@ -71,25 +87,26 @@ class ReviewService:
     async def list_reviews(
         self,
         *,
-        status: int = 0,
-        table_name: Optional[str] = None,
-        field_user: Optional[str] = None,
-        date_from: Optional[date] = None,
-        date_to: Optional[date] = None,
+        filter: str | dict | None = None,
         limit: int = 100,
     ) -> dict:
+        compiled = compile_filter(parse_filter(filter), REVIEW_FILTER_COLUMNS)
+        where_sql = f"WHERE {compiled.clause}" if compiled else ""
+        parameters = (*(compiled.params if compiled else ()), limit)
+
         rows = await self._call(
-            f"SELECT {_LIST_COLUMNS} FROM {{schema}}.gw_fct_core_feature_edit_request_get_list()"
+            f"""
+            SELECT {_LIST_COLUMNS}
+            FROM {{schema}}.gw_fct_core_feature_edit_request_get_list()
+            {where_sql}
+            ORDER BY field_date DESC NULLS LAST
+            LIMIT %s
+            """,
+            parameters,
         )
-        matched = [
-            row
-            for row in rows
-            if _matches(row, status, table_name, field_user, date_from, date_to)
-        ]
-        matched.sort(key=_field_date_key, reverse=True)
         return await self._accepted(
             "Fetched reviews",
-            ListReviewsData.model_validate({"reviews": matched[:limit]}),
+            ListReviewsData.model_validate({"reviews": rows}),
         )
 
     async def get_review(self, review_id: int) -> dict:
@@ -121,40 +138,3 @@ class ReviewService:
             "Review rejected",
             ReviewResult(id=review_id, status=ReviewStatus.REJECTED),
         )
-
-
-def _matches(
-    row: dict,
-    status: int,
-    table_name: Optional[str],
-    field_user: Optional[str],
-    date_from: Optional[date],
-    date_to: Optional[date],
-) -> bool:
-    if row.get("status") != status:
-        return False
-    if table_name and row.get("table_name") != table_name:
-        return False
-    if field_user and field_user.casefold() not in (row.get("field_user") or "").casefold():
-        return False
-    field_day = _field_day(row.get("field_date"))
-    if date_from is not None and (field_day is None or field_day < date_from):
-        return False
-    if date_to is not None and (field_day is None or field_day > date_to):
-        return False
-    return True
-
-
-def _field_day(value: Any) -> Optional[date]:
-    if isinstance(value, datetime):
-        return value.date()
-    if isinstance(value, date):
-        return value
-    return None
-
-
-def _field_date_key(row: dict) -> float:
-    value = row.get("field_date")
-    if isinstance(value, datetime):
-        return value.timestamp()
-    return float("-inf")

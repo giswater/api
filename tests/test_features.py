@@ -383,6 +383,18 @@ def test_create_review_rejects_empty_fields(client, default_params):
     assert response.status_code == 422
 
 
+def test_list_reviews_rejects_bad_filter(client, default_params):
+    assert_ready(client)
+
+    response = client.get(
+        api("/features/reviews", "v2"),
+        params={**default_params, "filter": '{"field":"nope","op":"=","value":1}'},
+    )
+
+    assert response.status_code == 422
+    assert "Unknown filter field" in response.json()["detail"]
+
+
 def test_create_get_and_reject_review(client, default_params):
     assert_ready(client)
     if not _review_table_exists(default_params["schema"]):
