@@ -17,6 +17,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Production `celery-worker` and `celery-beat` drop to the non-root `app` user after fixing volume permissions (same entrypoint as `app`), so Celery no longer warns about running with superuser privileges.
 
+### Security
+
+- **Keycloak tokens are accepted only for this tenant.** Hub tenants share issuer, signing key, client, and role names, so a token was valid on every host that used the same realm. `verify_token` now requires the `tenant_id` claim to equal `KEYCLOAK_TENANT_ID` (admin `auth.keycloak.tenant_id`). **Breaking:** an empty id refuses every Bearer token while `KEYCLOAK_TENANT_ID_REQUIRED` is `true` (the default). A realm of its own, including the local `giswater` realm, sets `KEYCLOAK_TENANT_ID_REQUIRED=false`. A set id is still compared when that flag is `false`. Audience was already `KEYCLOAK_CLIENT_ID`.
+
 ## [1.10.1] - 2026-11-13
 
 ### Fixed

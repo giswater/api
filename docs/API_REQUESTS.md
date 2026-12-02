@@ -127,7 +127,7 @@ Each user's `db_role` must exist as a PostgreSQL role (`SET ROLE` on the request
 
 ## Tenant API — `AUTH_MODE=keycloak`
 
-Send a Bearer JWT issued by that tenant's Keycloak realm. The API validates RS256 locally against the tenant IDP public key (audience = tenant `KEYCLOAK_CLIENT_ID`).
+Send a Bearer JWT issued by that tenant's Keycloak realm. The API validates RS256 locally against the tenant IDP public key (audience = tenant `KEYCLOAK_CLIENT_ID`). The token's `tenant_id` claim must equal `KEYCLOAK_TENANT_ID`, unless `KEYCLOAK_TENANT_ID_REQUIRED=false` and that id is empty (a realm of its own).
 
 The docs UI at `${API_ROOT}/v1/docs` exposes **Authorize** with two OAuth2 flows (`keycloakPassword` and `keycloakAuthCode`) backed by the tenant token proxy below. You can also obtain tokens directly from Keycloak.
 

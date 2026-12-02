@@ -254,6 +254,7 @@ Optional bootstrap: `AUTH_BASIC_BOOTSTRAP_USER` / `AUTH_BASIC_BOOTSTRAP_PASSWORD
 Keycloak integration details (unchanged for `AUTH_MODE=keycloak`):
 - Endpoints require a valid `Authorization: Bearer <token>` issued by the tenant's realm.
 - Tokens are decoded against the tenant idp's RS256 public key (no realm round-trip per request).
+- On a shared hub realm the token counts only on its own host: `tenant_id` must be `KEYCLOAK_TENANT_ID`. An empty id refuses every token; a realm of its own sets `KEYCLOAK_TENANT_ID_REQUIRED=false`.
 
 When disabled (`AUTH_MODE=none`), endpoints accept anonymous requests for that tenant.
 

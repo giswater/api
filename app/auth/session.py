@@ -17,7 +17,7 @@ from fastapi import Depends, HTTPException, Request
 from fastapi.security import HTTPBasic, HTTPBasicCredentials
 from fastapi_keycloak import FastAPIKeycloak
 
-from ..core.config import global_settings
+from ..core.config import TenantSettings, global_settings
 from .users import verify_credentials
 from .schemas import ApiUser
 
@@ -52,7 +52,41 @@ def _roles_from_jwt_payload(payload: dict, client_id: str | None) -> frozenset[s
     return frozenset(roles)
 
 
-def verify_token(token: str, idp: FastAPIKeycloak, username_claim: str = "preferred_username") -> ApiUser:
+TENANT_ID_CLAIM = "tenant_id"
+
+
+def _unauthorized(detail: str) -> HTTPException:
+    return HTTPException(
+        status_code=401,
+        detail=detail,
+        headers={"WWW-Authenticate": "Bearer"},
+    )
+
+
+def check_tenant_claim(claims: dict, settings: TenantSettings) -> None:
+    """Refuse a token that belongs to another tenant.
+
+    Every tenant shares the hub realm, so issuer, signing key, audience and the
+    role names are the same for all of them. Only ``tenant_id`` says whose
+    token it is. Without this check a person of tenant A with ``admin`` on the
+    API client is an admin on tenant B's host.
+    """
+    expected = settings.keycloak_tenant_id.strip()
+    if not expected:
+        if settings.keycloak_tenant_id_required:
+            raise _unauthorized("This tenant has no KEYCLOAK_TENANT_ID: tokens are refused")
+        return
+    if claims.get(TENANT_ID_CLAIM) != expected:
+        raise _unauthorized("Token belongs to another tenant")
+
+
+def verify_token(
+    token: str,
+    idp: FastAPIKeycloak,
+    username_claim: str = "preferred_username",
+    *,
+    settings: TenantSettings,
+) -> ApiUser:
     """Decode a tenant-issued JWT against the tenant's Keycloak public key."""
     try:
         payload = jwt.decode(
@@ -64,6 +98,7 @@ def verify_token(token: str, idp: FastAPIKeycloak, username_claim: str = "prefer
     except jwt.PyJWTError as exc:
         logger.warning("Tenant token rejected: %s", exc)
         raise HTTPException(status_code=401, detail="Invalid token") from exc
+    check_tenant_claim(payload, settings)
     claim = (username_claim or "preferred_username").strip() or "preferred_username"
     username = payload.get(claim) or payload.get("preferred_username") or payload.get("sub") or "unknown"
     return ApiUser(
@@ -94,7 +129,12 @@ async def get_current_user(
         token = extract_bearer_token(request)
         if not token:
             raise HTTPException(status_code=401, detail="Missing bearer token")
-        return verify_token(token, tenant.idp, tenant.settings.keycloak_username_claim)
+        return verify_token(
+            token,
+            tenant.idp,
+            tenant.settings.keycloak_username_claim,
+            settings=tenant.settings,
+        )
 
     if auth_mode == "basic":
         if credentials is None:

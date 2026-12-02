@@ -65,6 +65,8 @@ class KeycloakSettingsIn(BaseModel):
     worker_client_id: Optional[str] = None
     worker_client_secret: Optional[str] = None
     username_claim: Optional[str] = None
+    tenant_id: Optional[str] = None
+    tenant_id_required: Optional[bool] = None
 
 
 class KeycloakSettingsOut(BaseModel):
@@ -79,6 +81,8 @@ class KeycloakSettingsOut(BaseModel):
     worker_client_id: Optional[str] = None
     worker_client_secret: Optional[str] = None  # _REDACTED or null
     username_claim: str = "preferred_username"
+    tenant_id: str = ""
+    tenant_id_required: bool = True
 
 
 class AuthSettingsIn(BaseModel):
@@ -188,6 +192,8 @@ class TenantOut(BaseModel):
                 worker_client_id=s.worker_keycloak_client_id,
                 worker_client_secret=_REDACTED if s.worker_keycloak_client_secret else None,
                 username_claim=s.keycloak_username_claim,
+                tenant_id=s.keycloak_tenant_id,
+                tenant_id_required=s.keycloak_tenant_id_required,
             )
         auth = AuthSettingsOut(
             mode=s.auth_mode,
@@ -268,6 +274,20 @@ def _files_from_input(payload: TenantIn, existing: Optional[TenantSettings]) -> 
                 raise ValueError("FILES_MAX_UPLOAD_MB must be at least 1")
             files_max_upload_mb = files.max_upload_mb
     return files_dir, files_public_url, files_max_upload_mb
+
+
+def _kc_tenant_id(kc: Optional[KeycloakSettingsIn], existing: Optional[TenantSettings]) -> str:
+    """Omitted keeps the previous id. An explicit empty string clears it."""
+    return (_kc_text(kc, "tenant_id", existing, "keycloak_tenant_id") or "").strip()
+
+
+def _kc_tenant_id_required(kc: Optional[KeycloakSettingsIn], existing: Optional[TenantSettings]) -> bool:
+    """Omitted or null keeps the previous flag. Default true on create."""
+    if kc is not None and "tenant_id_required" in kc.model_fields_set and kc.tenant_id_required is not None:
+        return kc.tenant_id_required
+    if existing is not None:
+        return existing.keycloak_tenant_id_required
+    return True
 
 
 def _username_claim(kc: Optional[KeycloakSettingsIn], existing: Optional[TenantSettings]) -> str:
@@ -368,6 +388,8 @@ def build_tenant_settings_from_input(
         worker_keycloak_client_id=_kc_secret(kc, "worker_client_id", existing, "worker_keycloak_client_id"),
         worker_keycloak_client_secret=_kc_secret(kc, "worker_client_secret", existing, "worker_keycloak_client_secret"),
         keycloak_username_claim=_username_claim(kc, existing),
+        keycloak_tenant_id=_kc_tenant_id(kc, existing),
+        keycloak_tenant_id_required=_kc_tenant_id_required(kc, existing),
     )
     settings.validate()
     return settings

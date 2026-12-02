@@ -28,7 +28,10 @@ KEYCLOAK_CLIENT_SECRET=giswater-api-secret
 KEYCLOAK_ADMIN_CLIENT_ID=giswater-api-admin
 KEYCLOAK_ADMIN_CLIENT_SECRET=giswater-api-admin-secret
 KEYCLOAK_CALLBACK_URI=http://localhost:8000/giswater/v1/docs/oauth2-redirect
+KEYCLOAK_TENANT_ID_REQUIRED=false
 ```
+
+This realm is not the shared hub (`giswater-api` tokens have no `tenant_id` claim). Leave the check on and every token is refused.
 
 Reload the tenant (restart the app, or `POST ${API_ROOT}/admin/tenants/<id>/reload`).
 
