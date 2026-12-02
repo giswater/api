@@ -5,10 +5,15 @@
     "url": "specs/main.json"
   },
   {
-    "title": "v1.10.1 (latest)",
-    "slug": "v1.10.1",
-    "url": "specs/v1.10.1.json",
+    "title": "v1.10.2 (latest)",
+    "slug": "v1.10.2",
+    "url": "specs/v1.10.2.json",
     "default": true
+  },
+  {
+    "title": "v1.10.1",
+    "slug": "v1.10.1",
+    "url": "specs/v1.10.1.json"
   },
   {
     "title": "v1.10.0",
