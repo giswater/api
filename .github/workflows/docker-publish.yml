@@ -11,7 +11,7 @@ on:
         required: true
         default: 'main'
       docker_tag:
-        description: 'Docker Hub tag to push (e.g. latest, 0.9.0)'
+        description: 'Docker Hub tag to push. Pushes only this tag (use latest to move :latest).'
         required: true
         default: 'latest'
 
@@ -26,6 +26,10 @@ jobs:
         with:
           ref: ${{ github.event_name == 'workflow_dispatch' && inputs.git_ref || github.ref }}
 
+      # Tag pushes publish :<version>. :latest moves only when that version is the
+      # highest stable X.Y.Z tag, so a backport (v1.9.2 after v1.10.0) does not
+      # replace a newer release. Pre-releases are published under their own tag.
+      # workflow_dispatch pushes exactly docker_tag.
       - name: Set Docker image tag
         id: meta
         env:
@@ -33,11 +37,49 @@ jobs:
           REF_NAME: ${{ github.ref_name }}
           MANUAL_TAG: ${{ inputs.docker_tag }}
         run: |
+          set -euo pipefail
+
+          emit_tags() {
+            {
+              echo "tags<<EOF"
+              printf '%s\n' "$@"
+              echo "EOF"
+            } >> "$GITHUB_OUTPUT"
+          }
+
           if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
             tag="${MANUAL_TAG#v}"
             echo "tag=$tag" >> "$GITHUB_OUTPUT"
+            emit_tags "${IMAGE}:${tag}"
+            echo "Manual publish: ${IMAGE}:${tag}"
+            exit 0
+          fi
+
+          tag="${REF_NAME#v}"
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+
+          if ! printf '%s' "$tag" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$'; then
+            emit_tags "${IMAGE}:${tag}"
+            echo "Tag ${tag} is not stable X.Y.Z; :latest unchanged"
+            exit 0
+          fi
+
+          # Annotated tags appear twice (refs/tags/v1.2.3 and refs/tags/v1.2.3^{}).
+          # The tag being published is included so a slow listing cannot hide it.
+          refs="$(git ls-remote --tags origin 'refs/tags/v*')"
+          highest="$(
+            {
+              printf '%s\n' "$refs" | awk '{print $2}' | sed -E 's#refs/tags/##; s/\^\{\}$//' | sed 's/^v//'
+              printf '%s\n' "$tag"
+            } | grep -E '^[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | uniq | tail -n1
+          )"
+
+          if [ -z "$highest" ] || [ "$tag" = "$highest" ]; then
+            emit_tags "${IMAGE}:${tag}" "${IMAGE}:latest"
+            echo "Tag ${tag} is the highest stable release; also pushing :latest"
           else
-            echo "tag=${REF_NAME#v}" >> "$GITHUB_OUTPUT"
+            emit_tags "${IMAGE}:${tag}"
+            echo "Tag ${tag} is behind ${highest}; :latest stays on the higher release"
           fi
 
       - uses: docker/setup-buildx-action@v4
@@ -51,4 +93,4 @@ jobs:
         with:
           context: .
           push: true
-          tags: ${{ env.IMAGE }}:${{ steps.meta.outputs.tag }}
+          tags: ${{ steps.meta.outputs.tags }}
