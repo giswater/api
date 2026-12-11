@@ -47,6 +47,8 @@ fi
 
 API_ROOT="$(env_get API_ROOT /giswater)"
 BASE_DOMAIN="$(env_get BASE_DOMAIN bgeo360.com)"
+API_PORT="$(env_get API_PUBLISH_PORT 8000)"
+KC_PORT="$(env_get KEYCLOAK_PUBLISH_PORT 8080)"
 [[ "$API_ROOT" == /* ]] || API_ROOT="/${API_ROOT}"
 API_ROOT="${API_ROOT%/}"
 
@@ -69,27 +71,27 @@ wait_url() {
 }
 
 echo
-wait_url "api" "http://127.0.0.1:8000${API_ROOT}/health" 90
-wait_url "keycloak" "http://auth.localhost:8080/realms/giswater" 180
+wait_url "api" "http://127.0.0.1:${API_PORT}${API_ROOT}/health" 90
+wait_url "keycloak" "http://auth.localhost:${KC_PORT}/realms/giswater" 180
 
 echo
 printf '%sopen%s\n' "$B" "$Z"
-printf '  %-12s %s\n' "api" "http://127.0.0.1:8000${API_ROOT}/health"
-printf '  %-12s %s\n' "admin" "http://${BASE_DOMAIN}:8000${API_ROOT}/admin/docs"
+printf '  %-12s %s\n' "api" "http://127.0.0.1:${API_PORT}${API_ROOT}/health"
+printf '  %-12s %s\n' "admin" "http://${BASE_DOMAIN}:${API_PORT}${API_ROOT}/admin/docs"
 
 shopt -s nullglob
 found=0
 for f in config/tenants/*.env; do
   id="$(basename "$f" .env)"
   [[ "$id" == "example" ]] && continue
-  printf '  %-12s %s\n' "docs" "http://${id}.${BASE_DOMAIN}:8000${API_ROOT}/v1/docs"
+  printf '  %-12s %s\n' "docs" "http://${id}.${BASE_DOMAIN}:${API_PORT}${API_ROOT}/v1/docs"
   found=1
 done
 if [[ "$found" -eq 0 ]]; then
-  printf '  %-12s %s\n' "docs" "http://<tenant>.${BASE_DOMAIN}:8000${API_ROOT}/v1/docs"
+  printf '  %-12s %s\n' "docs" "http://<tenant>.${BASE_DOMAIN}:${API_PORT}${API_ROOT}/v1/docs"
 fi
 
-printf '  %-12s %s\n' "keycloak" "http://auth.localhost:8080/admin"
+printf '  %-12s %s\n' "keycloak" "http://auth.localhost:${KC_PORT}/admin"
 printf '  %-12s %sadmin / admin%s\n' "" "$D" "$Z"
 printf '  %-12s %stest / test%s\n' "user" "$D" "$Z"
 printf '\n%s  %s logs -f app keycloak%s\n\n' "$D" "${COMPOSE[*]} --profile keycloak" "$Z"
