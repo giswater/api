@@ -151,6 +151,8 @@ The [`Dockerfile`](../Dockerfile) starts **`gunicorn -c gunicorn.conf.py`**. The
 
 One file per tenant: `config/tenants/<tenant_id>.env`. The filename stem is the tenant id and must match the subdomain (`acme` → `https://acme.<BASE_DOMAIN>${API_ROOT}/v1/...`).
 
+Plugin settings that differ per tenant are not columns below. Send them as admin `extra`, a map of env key to string. Create and update write that map into this file. Omit `extra` on update to keep the current map; send `{}` or `null` to clear it. A blank value is dropped. A key this API already owns is rejected. On load, any other key in the file comes back in `extra`. Process-wide plugin settings stay in the API `.env`. Comments in the file are not kept.
+
 **Template with inline comments:** [`config/tenants/example.env`](../config/tenants/example.env).
 
 ### API feature toggles

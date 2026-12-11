@@ -9,7 +9,14 @@ from typing import Literal, Optional
 
 from pydantic import BaseModel, Field
 
-from ..core.config import API_TOGGLES, CAPABILITIES, TenantSettings, normalize_files_public_url, normalize_role_names
+from ..core.config import (
+    API_TOGGLES,
+    CAPABILITIES,
+    TenantSettings,
+    normalize_extra_env,
+    normalize_files_public_url,
+    normalize_role_names,
+)
 from ..tenancy.registry import Tenant
 
 AuthMode = Literal["none", "basic", "keycloak"]
@@ -124,6 +131,9 @@ class TenantIn(BaseModel):
     roles: Optional[dict[str, str]] = None
     # Omitted object keeps the current files settings. On create, defaults apply.
     files: Optional[FilesSettingsIn] = None
+    # Plugin env keys this API does not model. Omitted keeps the current map.
+    # An object replaces it. null or {} clears it. A blank value is dropped.
+    extra: Optional[dict[str, Optional[str]]] = None
     db: DbSettingsIn
     auth: Optional[AuthSettingsIn] = None
     keycloak: Optional[KeycloakSettingsIn] = None  # DEPRECATED #22: use auth.keycloak
@@ -145,6 +155,7 @@ class TenantOut(BaseModel):
     plugins: list[str]
     roles: dict[str, str]
     files: FilesSettingsOut
+    extra: dict[str, str]
     db: DbSettingsOut
     auth: AuthSettingsOut
     keycloak: Optional[KeycloakSettingsOut] = None  # DEPRECATED #22: use auth.keycloak
@@ -217,6 +228,7 @@ class TenantOut(BaseModel):
                 public_url=s.files_public_url,
                 max_upload_mb=s.files_max_upload_mb,
             ),
+            extra=dict(sorted(s.extra.items())),
             db=db,
             auth=auth,
             keycloak=keycloak_out,  # DEPRECATED #22: duplicate of auth.keycloak; remove in 2.0.0
@@ -274,6 +286,13 @@ def _files_from_input(payload: TenantIn, existing: Optional[TenantSettings]) -> 
                 raise ValueError("FILES_MAX_UPLOAD_MB must be at least 1")
             files_max_upload_mb = files.max_upload_mb
     return files_dir, files_public_url, files_max_upload_mb
+
+
+def _extra_from_input(payload: TenantIn, existing: Optional[TenantSettings]) -> dict[str, str]:
+    """Omitted `extra` keeps the current map. null or {} clears it."""
+    if "extra" not in payload.model_fields_set:
+        return dict(existing.extra) if existing is not None else {}
+    return normalize_extra_env(payload.extra)
 
 
 def _kc_tenant_id(kc: Optional[KeycloakSettingsIn], existing: Optional[TenantSettings]) -> str:
@@ -390,6 +409,7 @@ def build_tenant_settings_from_input(
         keycloak_username_claim=_username_claim(kc, existing),
         keycloak_tenant_id=_kc_tenant_id(kc, existing),
         keycloak_tenant_id_required=_kc_tenant_id_required(kc, existing),
+        extra=_extra_from_input(payload, existing),
     )
     settings.validate()
     return settings
