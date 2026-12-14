@@ -1,31 +1,46 @@
-# Version control
+# Version control and CI
 .git/
 .github/
 
 # Python
 venv/
 *.venv
-__pycache__/
-*.pyc
-*.pyo
-.pytest_cache/
-.ruff_cache/
+**/__pycache__/
+**/*.pyc
+**/*.pyo
+**/*.egg-info/
+**/.pytest_cache/
+**/.ruff_cache/
 
-# Logs
+# Logs and temp files
 logs/
+**/*.log
+**/*.tmp
 
 # IDE / OS
 .vscode/
 .cursor/
 .idea/
-.DS_Store
+**/.DS_Store
 
-# Docker
-docker-compose.yml
+# Docker (the compose files are not needed inside the image)
+Dockerfile
+.dockerignore
+docker-compose*.yml
+docker/
 
-# Env
+# Env and per-tenant config: injected at runtime, never baked into the image
 .env
+.env.*
+config/tenants/*.env
+!config/tenants/example.env
+config/tenants/_archive/
 
-# Tests (not needed in image)
+# Tests, docs and dev scripts (not needed in image)
 tests/
 pytest.ini
+docs/
+scripts/
+
+# NOTE: do NOT exclude plugins/. The app loads plugins/<id>/ at runtime
+# (app/utils/plugins.py) and docker-compose does not mount it.
