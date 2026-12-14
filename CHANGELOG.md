@@ -13,6 +13,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Plugins declare `API_VERSIONS` (default `("v1",)`) and are registered on each declared mount.
 - MCP tools take a `version` (default `v1`). A tool is exposed only when that version's toggle and its feature toggle are both on. The server stays at `${API_ROOT}/v1/mcp/`.
 
+### Changed
+
+- Admin tenant create and update accept `extra`, a map of env keys this API does not model. Those keys are stored on the tenant and written to `config/tenants/<id>.env`. Omit `extra` to keep the current map; send `{}` or `null` to clear it. A key this API already owns is rejected. Plugins read their tenant keys from that file. Process-wide plugin settings stay in the API `.env`.
+
 ### Fixed
 
 - Production `celery-worker` and `celery-beat` drop to the non-root `app` user after fixing volume permissions (same entrypoint as `app`), so Celery no longer warns about running with superuser privileges.

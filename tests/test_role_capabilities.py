@@ -9,9 +9,16 @@ from fastapi.testclient import TestClient
 
 from app.auth.schemas import ApiUser
 from app.auth.session import get_current_user, require_capability
-from app.core.config import CAPABILITIES, TenantSettings, _build_tenant, load_tenant_settings, normalize_role_names
+from app.core.config import (
+    CAPABILITIES,
+    TenantSettings,
+    _build_tenant,
+    core_tenant_env_keys,
+    load_tenant_settings,
+    normalize_role_names,
+)
 from app.schemas.admin import DbSettingsIn, FilesSettingsIn, TenantIn, TenantOut, build_tenant_settings_from_input
-from app.tenancy.registry import serialize_tenant_settings
+from app.tenancy.registry import serialize_tenant_settings, serialized_tenant_env_keys
 
 
 def _default_roles() -> dict[str, str]:
@@ -203,8 +210,58 @@ def test_version_toggles_survive_serialize(tmp_path):
     reloaded = load_tenant_settings(path)
     assert reloaded.api_v1 is False
     assert reloaded.api_v2 is True
+    assert reloaded.extra == {}
 
     tenant = SimpleNamespace(id="acme", settings=settings, db_manager=SimpleNamespace(connection_pool=None))
     body = TenantOut.from_tenant(tenant)  # type: ignore[arg-type]
     assert body.api["v1"] is False
     assert body.api["v2"] is True
+
+
+def test_extra_env_round_trip():
+    assert core_tenant_env_keys() == serialized_tenant_env_keys()
+
+    created = build_tenant_settings_from_input(
+        TenantIn(
+            db=DbSettingsIn(password="secret"),
+            extra={
+                "HENGINE_API_URL": "https://acme.example/hengine/v1",
+                "ARTIFACT_API_URL": "https://acme.example/artifact/v1",
+                "BLANK_PLUGIN": "  ",
+            },
+        )
+    )
+    assert created.extra == {
+        "ARTIFACT_API_URL": "https://acme.example/artifact/v1",
+        "HENGINE_API_URL": "https://acme.example/hengine/v1",
+    }
+    body = serialize_tenant_settings(created)
+    assert body.index("ARTIFACT_API_URL=") < body.index("HENGINE_API_URL=")
+    assert "BLANK_PLUGIN=" not in body
+    assert body.index("ARTIFACT_API_URL=") > body.index("API_BASIC=")
+
+    kept = build_tenant_settings_from_input(TenantIn(db=DbSettingsIn(password="secret")), existing=created)
+    assert kept.extra == created.extra
+
+    replaced = build_tenant_settings_from_input(
+        TenantIn(db=DbSettingsIn(password="secret"), extra={"PLUGIN_FLAG": "yes"}),
+        existing=created,
+    )
+    assert replaced.extra == {"PLUGIN_FLAG": "yes"}
+    assert "ARTIFACT_API_URL=" not in serialize_tenant_settings(replaced)
+
+    cleared = build_tenant_settings_from_input(
+        TenantIn(db=DbSettingsIn(password="secret"), extra=None),
+        existing=created,
+    )
+    assert cleared.extra == {}
+
+    with pytest.raises(ValueError, match="DB_HOST"):
+        build_tenant_settings_from_input(
+            TenantIn(db=DbSettingsIn(password="secret"), extra={"DB_HOST": "other"}),
+        )
+
+    loaded = _build_tenant({"DB_HOST": "db", "ARTIFACT_API_URL": " http://artifact ", "FILES_PUBLIC_URL": ""})
+    assert loaded.extra == {"ARTIFACT_API_URL": "http://artifact"}
+    tenant = SimpleNamespace(id="acme", settings=loaded, db_manager=SimpleNamespace(connection_pool=None))
+    assert TenantOut.from_tenant(tenant).extra == {"ARTIFACT_API_URL": "http://artifact"}  # type: ignore[arg-type]

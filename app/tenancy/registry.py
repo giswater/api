@@ -89,10 +89,10 @@ def _format_value(value) -> str:
     return s
 
 
-def serialize_tenant_settings(settings: TenantSettings) -> str:
-    """Produce a `.env` body for a TenantSettings (atomic-write friendly)."""
-    fields = (
-        *((field.name.upper(), getattr(settings, field.name)) for field in API_TOGGLES),
+def _tenant_env_fields(settings: TenantSettings) -> tuple[tuple[str, object], ...]:
+    """Keys this API owns. Anything else in the file belongs to a plugin."""
+    return (
+        *((toggle.name.upper(), getattr(settings, toggle.name)) for toggle in API_TOGGLES),
         ("FILES_DIR", settings.files_dir),
         ("FILES_MAX_UPLOAD_MB", settings.files_max_upload_mb),
         ("FILES_PUBLIC_URL", settings.files_public_url),
@@ -132,7 +132,22 @@ def serialize_tenant_settings(settings: TenantSettings) -> str:
         ("KEYCLOAK_TENANT_ID", settings.keycloak_tenant_id),
         ("KEYCLOAK_TENANT_ID_REQUIRED", settings.keycloak_tenant_id_required),
     )
-    lines = [f"{key}={_format_value(value)}" for key, value in fields if value is not None]
+
+
+def serialized_tenant_env_keys() -> frozenset[str]:
+    return frozenset(key for key, _value in _tenant_env_fields(TenantSettings()))
+
+
+def serialize_tenant_settings(settings: TenantSettings) -> str:
+    """Produce a `.env` body for a TenantSettings (atomic-write friendly)."""
+    known = serialized_tenant_env_keys()
+    lines = [f"{key}={_format_value(value)}" for key, value in _tenant_env_fields(settings) if value is not None]
+    for key in sorted(settings.extra):
+        if key in known:
+            continue
+        value = (settings.extra[key] or "").strip()
+        if value:
+            lines.append(f"{key}={_format_value(value)}")
     return "\n".join(lines) + "\n"
 
 

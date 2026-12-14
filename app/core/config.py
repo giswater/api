@@ -9,7 +9,7 @@ import logging
 import os
 import re
 import warnings
-from dataclasses import dataclass, fields
+from dataclasses import dataclass, field, fields
 from pathlib import Path
 from typing import Literal, Mapping
 
@@ -200,6 +200,80 @@ CAPABILITIES: tuple[Capability, ...] = (
     Capability("system", "ROLE_SYSTEM", "role_system", "system"),
 )
 _CAPABILITY_BY_ID = {cap.id: cap for cap in CAPABILITIES}
+_ENV_KEY_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
+_CORE_TENANT_ENV_KEYS = frozenset(
+    {
+        "FILES_DIR",
+        "FILES_MAX_UPLOAD_MB",
+        "FILES_PUBLIC_URL",
+        "ENABLED_PLUGINS",
+        "DB_HOST",
+        "DB_PORT",
+        "DB_NAME",
+        "DB_USER",
+        "DB_PASSWORD",
+        "DB_SCHEMA",
+        "DATABASE_URL",
+        "DB_POOL_MIN_SIZE",
+        "DB_POOL_MAX_SIZE",
+        "DB_POOL_TIMEOUT",
+        "DB_POOL_MAX_WAITING",
+        "DB_POOL_MAX_IDLE",
+        "DB_CONNECT_TIMEOUT",
+        "AUTH_MODE",
+        "AUTH_BASIC_BOOTSTRAP_USER",
+        "AUTH_BASIC_BOOTSTRAP_PASSWORD",
+        "KEYCLOAK_ENABLED",
+        "KEYCLOAK_URL",
+        "KEYCLOAK_REALM",
+        "KEYCLOAK_CLIENT_ID",
+        "KEYCLOAK_CLIENT_SECRET",
+        "KEYCLOAK_ADMIN_CLIENT_ID",
+        "KEYCLOAK_ADMIN_CLIENT_SECRET",
+        "KEYCLOAK_CALLBACK_URI",
+        "WORKER_KEYCLOAK_CLIENT_ID",
+        "WORKER_KEYCLOAK_CLIENT_SECRET",
+        "KEYCLOAK_USERNAME_CLAIM",
+        "KEYCLOAK_TENANT_ID",
+        "KEYCLOAK_TENANT_ID_REQUIRED",
+    }
+) | frozenset(cap.env for cap in CAPABILITIES)
+
+
+def core_tenant_env_keys() -> frozenset[str]:
+    """Env keys this API models. Anything else in the tenant file belongs to a plugin."""
+    toggles = frozenset(toggle.name.upper() for toggle in API_TOGGLES)
+    return _CORE_TENANT_ENV_KEYS | toggles
+
+
+def extra_env_from_mapping(env: Mapping[str, str | None]) -> dict[str, str]:
+    """Plugin keys present in a tenant env. Blank values are dropped."""
+    known = core_tenant_env_keys()
+    extra: dict[str, str] = {}
+    for key, value in env.items():
+        if not key or key in known or value is None:
+            continue
+        cleaned = str(value).strip()
+        if cleaned:
+            extra[key] = cleaned
+    return extra
+
+
+def normalize_extra_env(raw: Mapping[str, str | None] | None) -> dict[str, str]:
+    """Validate an admin `extra` object. A core key is rejected. Blank values are dropped."""
+    if not raw:
+        return {}
+    known = core_tenant_env_keys()
+    cleaned: dict[str, str] = {}
+    for key, value in raw.items():
+        if key in known:
+            raise ValueError(f"{key} is owned by this API")
+        if not _ENV_KEY_RE.match(key):
+            raise ValueError(f"Invalid env key '{key}'")
+        if value is None or not str(value).strip():
+            continue
+        cleaned[key] = str(value).strip()
+    return cleaned
 
 
 def normalize_role_names(value: str | None, *, default: str) -> str:
@@ -285,6 +359,8 @@ class TenantSettings:
     role_plan: str = "plan"
     role_admin: str = "admin"
     role_system: str = "system"
+    # Plugin env keys this API does not model. Written back to the tenant file.
+    extra: dict[str, str] = field(default_factory=dict)
 
     @property
     def keycloak_enabled(self) -> bool:
@@ -426,6 +502,7 @@ def _build_tenant(env: Mapping[str, str | None]) -> TenantSettings:
         or "preferred_username",
         keycloak_tenant_id=(env.get("KEYCLOAK_TENANT_ID") or "").strip(),
         keycloak_tenant_id_required=_to_bool(env.get("KEYCLOAK_TENANT_ID_REQUIRED"), True),
+        extra=extra_env_from_mapping(env),
         **{cap.field: normalize_role_names(env.get(cap.env), default=cap.default) for cap in CAPABILITIES},
     )
 
