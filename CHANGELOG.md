@@ -19,6 +19,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Celery worker and beat set `PYTHONPATH=/app` so `import plugins.<id>` succeeds after Celery removes the working directory from `sys.path`.
 - Production `celery-worker` and `celery-beat` drop to the non-root `app` user after fixing volume permissions (same entrypoint as `app`), so Celery no longer warns about running with superuser privileges.
 
 ### Security
