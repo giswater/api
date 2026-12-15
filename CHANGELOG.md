@@ -17,6 +17,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 
 - `JOBS_RECONCILE_INTERVAL_SECONDS` sets how often the job check runs and how long a `created` job must wait before that check enqueues it again. The default is 300 seconds. Restart the worker and beat after changing it.
+- A tenant can set `JOBS_STALE_AFTER_SECONDS` and `JOBS_MAX_RUNNING_SECONDS` (`job_type:seconds`) from the admin `jobs` object. Omitted values keep the process default and the job class limit. `0` disables that ceiling. Restart the worker and beat after changing them.
 - Admin tenant create and update accept `extra`, a map of env keys this API does not model. Those keys are stored on the tenant and written to `config/tenants/<id>.env`. Omit `extra` to keep the current map; send `{}` or `null` to clear it. A key this API already owns is rejected. Plugins read their tenant keys from that file. Process-wide plugin settings stay in the API `.env`.
 
 ### Fixed

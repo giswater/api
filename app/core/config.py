@@ -43,6 +43,16 @@ def _to_int(value, default: int) -> int:
         return default
 
 
+def _optional_int(value) -> int | None:
+    """Blank or unreadable values are unset. ``0`` is kept."""
+    if value is None or str(value).strip() == "":
+        return None
+    try:
+        return int(str(value).strip())
+    except (TypeError, ValueError):
+        return None
+
+
 def normalize_files_public_url(value: str | None) -> str | None:
     """Public file base. Blank is unset. A trailing slash is stripped."""
     return (value or "").strip().rstrip("/") or None
@@ -238,6 +248,8 @@ _CORE_TENANT_ENV_KEYS = frozenset(
         "KEYCLOAK_USERNAME_CLAIM",
         "KEYCLOAK_TENANT_ID",
         "KEYCLOAK_TENANT_ID_REQUIRED",
+        "JOBS_STALE_AFTER_SECONDS",
+        "JOBS_MAX_RUNNING_SECONDS",
     }
 ) | frozenset(cap.env for cap in CAPABILITIES)
 
@@ -361,6 +373,10 @@ class TenantSettings:
     role_plan: str = "plan"
     role_admin: str = "admin"
     role_system: str = "system"
+    # Unset uses the process JOBS_STALE_AFTER_SECONDS. 0 disables that default ceiling.
+    jobs_stale_after_seconds: int | None = None
+    # ``job_type:seconds`` pairs. Omitted types keep the class limit or the default ceiling.
+    jobs_max_running_seconds: str | None = None
     # Plugin env keys this API does not model. Written back to the tenant file.
     extra: dict[str, str] = field(default_factory=dict)
 
@@ -505,6 +521,8 @@ def _build_tenant(env: Mapping[str, str | None]) -> TenantSettings:
         or "preferred_username",
         keycloak_tenant_id=(env.get("KEYCLOAK_TENANT_ID") or "").strip(),
         keycloak_tenant_id_required=_to_bool(env.get("KEYCLOAK_TENANT_ID_REQUIRED"), True),
+        jobs_stale_after_seconds=_optional_int(env.get("JOBS_STALE_AFTER_SECONDS")),
+        jobs_max_running_seconds=(env.get("JOBS_MAX_RUNNING_SECONDS") or "").strip() or None,
         extra=extra_env_from_mapping(env),
         **{cap.field: normalize_role_names(env.get(cap.env), default=cap.default) for cap in CAPABILITIES},
     )

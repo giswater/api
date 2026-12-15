@@ -51,7 +51,12 @@ async def _reconcile_async() -> None:
         for job in running:
             if job.started_at is None:
                 continue
-            limit = stale_after_seconds_for(job.type)
+            settings = getattr(tenant, "settings", None)
+            limit = stale_after_seconds_for(
+                job.type,
+                tenant_stale_after_seconds=getattr(settings, "jobs_stale_after_seconds", None),
+                tenant_max_running_seconds=getattr(settings, "jobs_max_running_seconds", None),
+            )
             if limit is None:
                 continue
             cutoff = now - timedelta(seconds=limit)

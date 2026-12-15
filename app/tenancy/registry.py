@@ -131,6 +131,8 @@ def _tenant_env_fields(settings: TenantSettings) -> tuple[tuple[str, object], ..
         ("KEYCLOAK_USERNAME_CLAIM", settings.keycloak_username_claim),
         ("KEYCLOAK_TENANT_ID", settings.keycloak_tenant_id),
         ("KEYCLOAK_TENANT_ID_REQUIRED", settings.keycloak_tenant_id_required),
+        ("JOBS_STALE_AFTER_SECONDS", settings.jobs_stale_after_seconds),
+        ("JOBS_MAX_RUNNING_SECONDS", settings.jobs_max_running_seconds),
     )
 
 

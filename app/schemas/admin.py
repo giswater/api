@@ -124,6 +124,18 @@ class FilesSettingsOut(BaseModel):
     max_upload_mb: int
 
 
+class JobsSettingsIn(BaseModel):
+    """Omitted fields keep the current value. null clears back to the process default."""
+
+    stale_after_seconds: Optional[int] = None
+    max_running_seconds: Optional[str] = None
+
+
+class JobsSettingsOut(BaseModel):
+    stale_after_seconds: Optional[int] = None
+    max_running_seconds: Optional[str] = None
+
+
 class TenantIn(BaseModel):
     api: dict[str, bool] = Field(default_factory=dict)
     plugins: Optional[list[str]] = None
@@ -131,6 +143,8 @@ class TenantIn(BaseModel):
     roles: Optional[dict[str, str]] = None
     # Omitted object keeps the current files settings. On create, defaults apply.
     files: Optional[FilesSettingsIn] = None
+    # Omitted object keeps the current job ceilings. On create, the process default applies.
+    jobs: Optional[JobsSettingsIn] = None
     # Plugin env keys this API does not model. Omitted keeps the current map.
     # An object replaces it. null or {} clears it. A blank value is dropped.
     extra: Optional[dict[str, Optional[str]]] = None
@@ -155,6 +169,7 @@ class TenantOut(BaseModel):
     plugins: list[str]
     roles: dict[str, str]
     files: FilesSettingsOut
+    jobs: JobsSettingsOut
     extra: dict[str, str]
     db: DbSettingsOut
     auth: AuthSettingsOut
@@ -228,6 +243,10 @@ class TenantOut(BaseModel):
                 public_url=s.files_public_url,
                 max_upload_mb=s.files_max_upload_mb,
             ),
+            jobs=JobsSettingsOut(
+                stale_after_seconds=s.jobs_stale_after_seconds,
+                max_running_seconds=s.jobs_max_running_seconds,
+            ),
             extra=dict(sorted(s.extra.items())),
             db=db,
             auth=auth,
@@ -286,6 +305,20 @@ def _files_from_input(payload: TenantIn, existing: Optional[TenantSettings]) -> 
                 raise ValueError("FILES_MAX_UPLOAD_MB must be at least 1")
             files_max_upload_mb = files.max_upload_mb
     return files_dir, files_public_url, files_max_upload_mb
+
+
+def _jobs_from_input(payload: TenantIn, existing: Optional[TenantSettings]) -> tuple[Optional[int], Optional[str]]:
+    """Omitted ``jobs`` or fields keep the current value. null clears it."""
+    stale = existing.jobs_stale_after_seconds if existing is not None else None
+    listed = existing.jobs_max_running_seconds if existing is not None else None
+    jobs = payload.jobs
+    if jobs is None:
+        return stale, listed
+    if "stale_after_seconds" in jobs.model_fields_set:
+        stale = jobs.stale_after_seconds
+    if "max_running_seconds" in jobs.model_fields_set:
+        listed = (jobs.max_running_seconds or "").strip() or None
+    return stale, listed
 
 
 def _extra_from_input(payload: TenantIn, existing: Optional[TenantSettings]) -> dict[str, str]:
@@ -365,6 +398,7 @@ def build_tenant_settings_from_input(
         bootstrap_password = _kept(bootstrap_password, existing.auth_basic_bootstrap_password)
 
     files_dir, files_public_url, files_max_upload_mb = _files_from_input(payload, existing)
+    jobs_stale_after_seconds, jobs_max_running_seconds = _jobs_from_input(payload, existing)
 
     settings = TenantSettings(
         **{toggle.name: _api_flag(api, toggle, existing) for toggle in API_TOGGLES},
@@ -409,6 +443,8 @@ def build_tenant_settings_from_input(
         keycloak_username_claim=_username_claim(kc, existing),
         keycloak_tenant_id=_kc_tenant_id(kc, existing),
         keycloak_tenant_id_required=_kc_tenant_id_required(kc, existing),
+        jobs_stale_after_seconds=jobs_stale_after_seconds,
+        jobs_max_running_seconds=jobs_max_running_seconds,
         extra=_extra_from_input(payload, existing),
     )
     settings.validate()
