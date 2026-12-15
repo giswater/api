@@ -2,10 +2,10 @@
 
 Interactive installer for Debian/Ubuntu servers with Docker. Creates `/opt/giswater-api` with:
 
-- `docker-compose.yml` — published image, log volume fix, loopback bind
-- `.env` — `SINGLE_TENANT_ID=main`, admin password, image tag
-- `config/tenants/main.env` — Postgres + optional Keycloak
-- `docker-entrypoint.sh` — ensures `/app/logs` is writable
+- `docker-compose.yml` — published image, log volume, `${PORT:-8000}` on all interfaces
+- `.env` — `SINGLE_TENANT_ID=main`, `PORT`, admin password, image tag
+- `config/tenants/main.env` — source copy of the tenant file; the installer copies it into the `config` volume
+- `docker-entrypoint.sh` — ensures `/app/logs` is writable, then drops to `app`
 
 ## Quick start
 
@@ -41,11 +41,12 @@ sudo GISWATER_API_REF=v1.3.2 ./install.sh
 
 When Postgres runs on the same host as Docker, use **`host.docker.internal`** as DB host (default).
 
-**Existing install with `Permission denied` on `main.env`?** The tenant file must be readable by the container user:
+Tenant files live in the Docker volume `config`, not in the host directory. The installer writes `config/tenants/main.env` on the host and copies it into the volume after the stack starts. To change that tenant later, edit the host file and copy it again:
 
 ```bash
-sudo chmod 644 /opt/giswater-api/config/tenants/main.env
-cd /opt/giswater-api && docker compose restart app
+cd /opt/giswater-api
+docker compose cp config/tenants/main.env app:/app/config/tenants/main.env
+docker compose restart app celery-worker celery-beat
 ```
 
 ## Manual setup
@@ -58,9 +59,9 @@ cd /opt/giswater-api
 #       deploy/main.env.example → config/tenants/main.env
 # edit secrets, then:
 chmod 600 .env
-chmod 755 config config/tenants
-chmod 644 config/tenants/*.env
 docker compose pull && docker compose up -d
+docker compose cp config/tenants/main.env app:/app/config/tenants/main.env
+docker compose restart app celery-worker celery-beat
 ```
 
 ## Files
@@ -68,7 +69,7 @@ docker compose pull && docker compose up -d
 | File | Role |
 |------|------|
 | [docker-compose.yml](docker-compose.yml) | Production Compose (no local build) |
-| [docker-entrypoint.sh](docker-entrypoint.sh) | Fix log volume permissions |
+| [docker-entrypoint.sh](docker-entrypoint.sh) | Fix log volume permissions, then drop to `app` |
 | [.env.prod.example](.env.prod.example) | Root `.env` template |
 | [main.env.example](main.env.example) | Single-tenant `main.env` template |
 | [nginx.conf.example](nginx.conf.example) | Reverse proxy (single-tenant block at bottom) |

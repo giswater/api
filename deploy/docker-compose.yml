@@ -1,12 +1,15 @@
 # Production Compose for /opt/giswater-api (or any install dir).
 # Uses the published Docker Hub image — no local build.
 #
-# Generated/managed by deploy/install.sh. Pulls config from the host:
-#   .env                    process + compose image tag
-#   config/tenants/*.env    per-tenant DB / Keycloak
-#   docker-entrypoint.sh    fixes log volume permissions at startup
+# Generated/managed by deploy/install.sh.
+#   .env                      process settings, image tag, PORT, ADMIN_PASSWORD
+#   docker-entrypoint.sh      fixes log volume permissions at startup
 #
-# Binds API to loopback; put nginx/Caddy/Traefik in front (see nginx.conf.example).
+# Tenant files live in the named volume `config` (mounted at /app/config),
+# not in a host directory. install.sh copies the first tenant into that volume.
+#
+# Publishes ${PORT:-8000} on all interfaces. Nginx on the same host can still
+# proxy to 127.0.0.1:$PORT (see nginx.conf.example).
 
 services:
   app:
@@ -15,19 +18,20 @@ services:
       - .env
     environment:
       CELERY_BROKER_URL: ${CELERY_BROKER_URL:-redis://redis:6379/0}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD}
     depends_on:
       - redis
     user: "0:0"
-    entrypoint: ["/docker-entrypoint.sh"]
+    entrypoint: ["sh", "/docker-entrypoint.sh"]
     ports:
-      - "127.0.0.1:8000:8000"
+      - "${PORT:-8000}:8000"
     volumes:
-      - ./config:/app/config:ro
       - giswater_api_logs:/app/logs
       # Named volume: host nginx cannot serve these files. For FILES_PUBLIC_URL,
       # bind-mount instead, e.g. /srv/giswater/files:/app/data/files
       - giswater_api_files:/app/data/files
       - ./docker-entrypoint.sh:/docker-entrypoint.sh:ro
+      - config:/app/config
     extra_hosts:
       # Reach Postgres on the Docker host (Debian/Ubuntu production default).
       - "host.docker.internal:host-gateway"
@@ -62,11 +66,11 @@ services:
     depends_on:
       - redis
     user: "0:0"
-    entrypoint: ["/docker-entrypoint.sh"]
+    entrypoint: ["sh", "/docker-entrypoint.sh"]
     volumes:
-      - ./config:/app/config:ro
       - giswater_api_logs:/app/logs
       - ./docker-entrypoint.sh:/docker-entrypoint.sh:ro
+      - config:/app/config
     extra_hosts:
       - "host.docker.internal:host-gateway"
       - "host.containers.internal:host-gateway"
@@ -83,16 +87,17 @@ services:
     depends_on:
       - redis
     user: "0:0"
-    entrypoint: ["/docker-entrypoint.sh"]
+    entrypoint: ["sh", "/docker-entrypoint.sh"]
     volumes:
-      - ./config:/app/config:ro
       - giswater_api_logs:/app/logs
       - ./docker-entrypoint.sh:/docker-entrypoint.sh:ro
+      - config:/app/config
     extra_hosts:
       - "host.docker.internal:host-gateway"
       - "host.containers.internal:host-gateway"
     restart: unless-stopped
 
 volumes:
+  config:
   giswater_api_logs:
   giswater_api_files:

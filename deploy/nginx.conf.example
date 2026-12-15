@@ -2,7 +2,7 @@
 # Copy and adjust server_name, SSL paths, and upstream port.
 #
 # Requirements:
-#   - App listens at 127.0.0.1:8000 (see docker-compose.yml ports).
+#   - Compose publishes ${PORT:-8000} on all interfaces. This proxy uses 127.0.0.1:8000.
 #   - Forward the full API_ROOT path unchanged (no rewrites). Default API_ROOT is /giswater.
 #   - DNS multi-tenant mode: proxy_set_header Host $host; (app resolves tenant from Host).
 #   - Single-tenant mode (SINGLE_TENANT_ID=<id>): Host is ignored by the app;

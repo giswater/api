@@ -240,6 +240,7 @@ main() {
   set_env_value "${INSTALL_DIR}/.env" "GISWATER_API_TAG" "$image_tag"
   set_env_value "${INSTALL_DIR}/.env" "SINGLE_TENANT_ID" "$TENANT_ID"
   set_env_value "${INSTALL_DIR}/.env" "API_ROOT" "$API_ROOT"
+  set_env_value "${INSTALL_DIR}/.env" "PORT" "8000"
   set_env_value "${INSTALL_DIR}/.env" "ADMIN_PASSWORD" "$admin_password"
 
   # --- tenant env ---
@@ -265,6 +266,9 @@ main() {
       (cd "$INSTALL_DIR" && docker compose down 2>/dev/null || true)
     fi
     (cd "$INSTALL_DIR" && docker compose pull && docker compose up -d)
+    info "Copying tenant config into the config volume"
+    (cd "$INSTALL_DIR" && docker compose cp "config/tenants/${TENANT_ID}.env" "app:/app/config/tenants/${TENANT_ID}.env")
+    (cd "$INSTALL_DIR" && docker compose restart app celery-worker celery-beat)
     info "Waiting for health check..."
     sleep 5
     if curl -fsS "http://127.0.0.1:8000${API_ROOT}/health" >/dev/null 2>&1; then
