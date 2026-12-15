@@ -146,6 +146,8 @@ class GlobalSettings:
     # Jobs / Celery
     celery_broker_url: str = "redis://localhost:6379/0"
     jobs_stale_after_seconds: int = 7200
+    # How often the job check runs. A created job is re-enqueued after this same wait.
+    jobs_reconcile_interval_seconds: int = 300
 
     # Platform Keycloak (separate from per-tenant Keycloak)
     platform_keycloak_enabled: bool = False
@@ -452,6 +454,7 @@ def _build_global(env: Mapping[str, str | None]) -> GlobalSettings:
         dev_allow_tenant_header=_to_bool(env.get("DEV_ALLOW_TENANT_HEADER"), False),
         celery_broker_url=(env.get("CELERY_BROKER_URL") or "redis://localhost:6379/0"),
         jobs_stale_after_seconds=_to_int(env.get("JOBS_STALE_AFTER_SECONDS"), 7200),
+        jobs_reconcile_interval_seconds=_to_int(env.get("JOBS_RECONCILE_INTERVAL_SECONDS"), 300),
         platform_keycloak_enabled=_to_bool(env.get("PLATFORM_KEYCLOAK_ENABLED"), False),
         platform_keycloak_url=env.get("PLATFORM_KEYCLOAK_URL") or None,
         platform_keycloak_realm=env.get("PLATFORM_KEYCLOAK_REALM") or None,

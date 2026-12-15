@@ -46,7 +46,7 @@ class _FakeJob:
         type(self).cancelled = True
 
 
-def _wire(monkeypatch, *, running, job_cls=_FakeJob):
+def _wire(monkeypatch, *, running, created=None, job_cls=_FakeJob):
     tenant = SimpleNamespace(
         id="test",
         db_manager=SimpleNamespace(connection_pool=object()),
@@ -56,6 +56,7 @@ def _wire(monkeypatch, *, running, job_cls=_FakeJob):
 
     repo = MagicMock()
     repo.list_running_jobs = AsyncMock(return_value=running)
+    repo.list_jobs_by_status = AsyncMock(return_value=list(created or []))
     repo.fail_job = AsyncMock()
     repo.mark_cancelled = AsyncMock()
     monkeypatch.setattr(maintenance, "JobRepository", lambda *_a, **_k: repo)
@@ -118,3 +119,69 @@ def test_reconcile_skips_job_when_max_running_seconds_disabled(monkeypatch):
     repo = _wire(monkeypatch, running=[stale], job_cls=_NoReconcileJob)
     asyncio.run(maintenance._reconcile_async())
     repo.fail_job.assert_not_awaited()
+
+
+def _created_record(*, age_seconds: int):
+    return replace(
+        _running_record(age_seconds=age_seconds),
+        status=JobStatus.CREATED,
+        started_at=None,
+    )
+
+
+def test_reconcile_reenqueues_old_created_jobs(monkeypatch):
+    old = _created_record(age_seconds=10_000)
+    repo = _wire(monkeypatch, running=[], created=[old])
+    enqueued = []
+    monkeypatch.setattr(
+        maintenance,
+        "_enqueue_job",
+        lambda tenant_id, job_id: enqueued.append((tenant_id, job_id)),
+    )
+    asyncio.run(maintenance._reconcile_async())
+    assert enqueued == [("test", old.id)]
+    repo.fail_job.assert_not_awaited()
+
+
+def test_reconcile_leaves_fresh_created_jobs(monkeypatch):
+    fresh = _created_record(age_seconds=5)
+    _wire(monkeypatch, running=[], created=[fresh])
+    enqueued = []
+    monkeypatch.setattr(
+        maintenance,
+        "_enqueue_job",
+        lambda tenant_id, job_id: enqueued.append((tenant_id, job_id)),
+    )
+    asyncio.run(maintenance._reconcile_async())
+    assert enqueued == []
+
+
+def test_reconcile_leaves_created_when_enqueue_fails(monkeypatch):
+    old = _created_record(age_seconds=10_000)
+    repo = _wire(monkeypatch, running=[], created=[old])
+
+    def _boom(_tenant_id, _job_id):
+        raise RuntimeError("redis down")
+
+    monkeypatch.setattr(maintenance, "_enqueue_job", _boom)
+    asyncio.run(maintenance._reconcile_async())
+    repo.fail_job.assert_not_awaited()
+
+
+def test_reconcile_created_cutoff_follows_reconcile_interval(monkeypatch):
+    monkeypatch.setattr(
+        maintenance,
+        "global_settings",
+        SimpleNamespace(jobs_reconcile_interval_seconds=10),
+    )
+    fresh = _created_record(age_seconds=5)
+    old = _created_record(age_seconds=15)
+    _wire(monkeypatch, running=[], created=[fresh, old])
+    enqueued = []
+    monkeypatch.setattr(
+        maintenance,
+        "_enqueue_job",
+        lambda tenant_id, job_id: enqueued.append((tenant_id, job_id)),
+    )
+    asyncio.run(maintenance._reconcile_async())
+    assert enqueued == [("test", old.id)]

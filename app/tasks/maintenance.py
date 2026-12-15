@@ -14,6 +14,7 @@ from datetime import datetime, timedelta, timezone
 from uuid import UUID
 
 from app.celery_app import celery_app
+from app.core.config import global_settings
 from app.jobs.context import job_context_from_tenant
 from app.jobs.stale_config import stale_after_seconds_for
 from app.jobs.exceptions import UnknownJobTypeError, WorkerAuthError
@@ -46,7 +47,7 @@ async def _reconcile_async() -> None:
             running = await repo.list_running_jobs(tenant.id)
         except Exception:
             logger.exception("[%s] reconcile: failed to list running jobs", tenant.id)
-            continue
+            running = []
         for job in running:
             if job.started_at is None:
                 continue
@@ -58,6 +59,7 @@ async def _reconcile_async() -> None:
                 continue
             logger.warning("[%s] reconcile: job %s is stale, repairing+failing", tenant.id, job.id)
             await _reconcile_one(tenant, repo, job)
+        await _reenqueue_old_created(tenant, repo, now)
 
 
 async def _reconcile_one(tenant, repo: JobRepository, job) -> None:
@@ -149,12 +151,17 @@ def _enqueue_job(tenant_id: str, job_id: UUID) -> None:
     )
 
 
-async def _enqueue_or_fail(tenant, repo: JobRepository, job) -> None:
+async def _enqueue_or_leave(tenant, job) -> None:
+    """Enqueue ``job``. A broker failure leaves the row in ``created`` for a later retry."""
     try:
         await asyncio.to_thread(_enqueue_job, tenant.id, job.id)
-    except Exception as exc:
-        logger.exception("[%s] recover: failed to enqueue job %s (%s)", tenant.id, job.id, job.type)
-        await repo.fail_job(job.id, f"enqueue failed: {exc}")
+    except Exception:
+        logger.exception(
+            "[%s] failed to enqueue job %s (%s); leaving it created",
+            tenant.id,
+            job.id,
+            job.type,
+        )
 
 
 async def _list_status(tenant, repo: JobRepository, status: JobStatus):
@@ -168,7 +175,7 @@ async def _list_status(tenant, repo: JobRepository, status: JobStatus):
 async def _reenqueue_created(tenant, repo: JobRepository) -> None:
     for job in await _list_status(tenant, repo, JobStatus.CREATED):
         logger.info("[%s] recover: re-enqueue created job %s (%s)", tenant.id, job.id, job.type)
-        await _enqueue_or_fail(tenant, repo, job)
+        await _enqueue_or_leave(tenant, job)
 
 
 async def _rerun_running(tenant, repo: JobRepository) -> None:
@@ -179,7 +186,16 @@ async def _rerun_running(tenant, repo: JobRepository) -> None:
             logger.info("[%s] recover: job %s is no longer running, skipping rerun", tenant.id, job.id)
             continue
         logger.info("[%s] recover: rerun job %s (%s)", tenant.id, job.id, job.type)
-        await _enqueue_or_fail(tenant, repo, job)
+        await _enqueue_or_leave(tenant, job)
+
+
+async def _reenqueue_old_created(tenant, repo: JobRepository, now: datetime) -> None:
+    cutoff = now - timedelta(seconds=global_settings.jobs_reconcile_interval_seconds)
+    for job in await _list_status(tenant, repo, JobStatus.CREATED):
+        if job.created_at > cutoff:
+            continue
+        logger.info("[%s] reconcile: re-enqueue created job %s (%s)", tenant.id, job.id, job.type)
+        await _enqueue_or_leave(tenant, job)
 
 
 async def _repair_running(tenant, job) -> bool:

@@ -148,18 +148,17 @@ def test_recover_leaves_running_when_repair_fails(monkeypatch):
     assert enqueued == []
 
 
-def test_recover_fails_job_when_enqueue_fails(monkeypatch):
+def test_recover_leaves_created_when_enqueue_fails(monkeypatch):
     created = _record(status=JobStatus.CREATED)
-    repo, _enqueued = _wire(monkeypatch, created=[created])
+    repo, enqueued = _wire(monkeypatch, created=[created])
 
     def _boom(_tenant_id, _job_id):
         raise RuntimeError("redis down")
 
     monkeypatch.setattr(maintenance, "_enqueue_job", _boom)
     asyncio.run(maintenance.recover_interrupted_jobs())
-    repo.fail_job.assert_awaited_once()
-    assert repo.fail_job.await_args.args[0] == created.id
-    assert repo.fail_job.await_args.args[1] == "enqueue failed: redis down"
+    repo.fail_job.assert_not_awaited()
+    assert enqueued == []
 
 
 def test_recover_skips_tenant_when_lock_is_held(monkeypatch):

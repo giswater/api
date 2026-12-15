@@ -34,7 +34,7 @@ celery_app.conf.update(
     beat_schedule={
         "reconcile-stale-jobs": {
             "task": "giswater.reconcile_stale_jobs",
-            "schedule": 300.0,
+            "schedule": float(global_settings.jobs_reconcile_interval_seconds),
         },
     },
 )
