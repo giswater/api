@@ -38,6 +38,12 @@ def init_worker() -> None:
     summary = _loop.run_until_complete(registry.load_all())
     _registry = registry
     logger.info("Celery worker loaded tenants: %s (errors=%s)", registry.ids(), summary.get("errors"))
+    from app.tasks.maintenance import recover_interrupted_jobs
+
+    try:
+        _loop.run_until_complete(recover_interrupted_jobs())
+    except Exception:
+        logger.exception("Celery worker failed to recover interrupted jobs")
 
 
 def shutdown_worker() -> None:

@@ -22,6 +22,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Celery worker and beat set `PYTHONPATH=/app` so `import plugins.<id>` succeeds after Celery removes the working directory from `sys.path`.
 - Production `celery-worker` and `celery-beat` drop to the non-root `app` user after fixing volume permissions (same entrypoint as `app`), so Celery no longer warns about running with superuser privileges.
+- On worker start, jobs left in `created` are enqueued again, jobs left in `running` are repaired and rerun on the same id, and jobs left in `cancelling` are closed. A failed enqueue marks the job `failed`.
 
 ### Security
 

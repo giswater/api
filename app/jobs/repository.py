@@ -288,3 +288,52 @@ class JobRepository:
                 rows = await cursor.fetchall()
             await conn.commit()
         return [_row_to_record(row) for row in rows]
+
+    async def list_jobs_by_status(self, tenant_id: str, status: JobStatus) -> list[JobRecord]:
+        async with self._db.get_db() as conn:
+            if conn is None:
+                return []
+            async with conn.cursor(row_factory=dict_row) as cursor:
+                await cursor.execute(
+                    sql.SQL("SELECT * FROM {}.{} WHERE status = %s AND tenant_id = %s ORDER BY created_at").format(
+                        sql.Identifier(GWAPI_SCHEMA), sql.Identifier(JOBS_TABLE)
+                    ),
+                    (status.value, tenant_id),
+                )
+                rows = await cursor.fetchall()
+            await conn.commit()
+        return [_row_to_record(row) for row in rows]
+
+    async def reset_running_to_created(self, job_id: UUID) -> bool:
+        """Return a crashed ``running`` attempt to ``created`` so it can be enqueued again.
+
+        Clears the attempt clock, side effects and progress. ``created_at`` stays.
+        Returns whether this call changed the row.
+        """
+        async with self._db.get_db() as conn:
+            if conn is None:
+                raise DatabaseUnavailableError()
+            async with conn.cursor() as cursor:
+                await cursor.execute(
+                    sql.SQL(
+                        """
+                        UPDATE {}.{}
+                        SET status = %s,
+                            started_at = NULL,
+                            side_effects = %s,
+                            progress = %s,
+                            error = NULL
+                        WHERE id = %s AND status = %s
+                        """
+                    ).format(sql.Identifier(GWAPI_SCHEMA), sql.Identifier(JOBS_TABLE)),
+                    (
+                        JobStatus.CREATED.value,
+                        Json({}),
+                        Json({}),
+                        job_id,
+                        JobStatus.RUNNING.value,
+                    ),
+                )
+                updated = cursor.rowcount > 0
+            await conn.commit()
+        return updated
