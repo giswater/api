@@ -10,6 +10,9 @@
 #
 # Publishes ${PORT:-8000} on all interfaces. Nginx on the same host can still
 # proxy to 127.0.0.1:$PORT (see nginx.conf.example).
+#
+# Swarm reads deploy. Compose ignores it.
+# The app starts the new task, waits for its healthcheck, then stops the old one.
 
 services:
   app:
@@ -37,6 +40,7 @@ services:
       - "host.docker.internal:host-gateway"
       - "host.containers.internal:host-gateway"
     restart: unless-stopped
+    stop_grace_period: 30s
     healthcheck:
       test:
         [
@@ -48,12 +52,21 @@ services:
       interval: 30s
       timeout: 5s
       retries: 3
-      start_period: 15s
+      start_period: 300s
+    deploy:
+      update_config: { order: start-first, failure_action: rollback, monitor: 30s }
+      rollback_config: { order: start-first }
+      restart_policy: { condition: any, delay: 5s }
 
   redis:
     image: redis:7-alpine
     command: ["redis-server", "--save", "", "--appendonly", "no"]
     restart: unless-stopped
+    stop_grace_period: 30s
+    deploy:
+      update_config: { order: stop-first, failure_action: rollback, monitor: 30s }
+      rollback_config: { order: stop-first }
+      restart_policy: { condition: any, delay: 5s }
 
   celery-worker:
     image: ${GISWATER_API_IMAGE:-bgeoopengis/giswater-api}:${GISWATER_API_TAG:-latest}
@@ -75,6 +88,11 @@ services:
       - "host.docker.internal:host-gateway"
       - "host.containers.internal:host-gateway"
     restart: unless-stopped
+    stop_grace_period: 30s
+    deploy:
+      update_config: { order: stop-first, failure_action: rollback, monitor: 30s }
+      rollback_config: { order: stop-first }
+      restart_policy: { condition: any, delay: 5s }
 
   celery-beat:
     image: ${GISWATER_API_IMAGE:-bgeoopengis/giswater-api}:${GISWATER_API_TAG:-latest}
@@ -96,6 +114,11 @@ services:
       - "host.docker.internal:host-gateway"
       - "host.containers.internal:host-gateway"
     restart: unless-stopped
+    stop_grace_period: 30s
+    deploy:
+      update_config: { order: stop-first, failure_action: rollback, monitor: 30s }
+      rollback_config: { order: stop-first }
+      restart_policy: { condition: any, delay: 5s }
 
 volumes:
   config:
